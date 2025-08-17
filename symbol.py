@@ -39,13 +39,7 @@ def yahoo_search(query: str, lang="en-US", quotes_count=5, news_count=0, region=
     Call Yahoo Finance public search endpoint (no API key).
     Returns list of quote dicts (symbol, shortname, longname, exchDisp, quoteType, ...).
     """
-    params = {
-        "q": query,
-        "lang": lang,
-        "region": region,
-        "quotesCount": quotes_count,
-        "newsCount": news_count,
-    }
+    params = {"q": query, "lang": lang, "region": region, "quotesCount": quotes_count, "newsCount": news_count}
     headers = {"User-Agent": DEFAULT_UA}
     try:
         r = requests.get(YAHOO_SEARCH_URL, params=params, headers=headers, timeout=timeout)
@@ -84,28 +78,19 @@ def pick_best_match(
         symbol = str(q.get("symbol", "") or "")
         qtype = str(q.get("quoteType", "") or "").upper()
 
-        # Exchanges / regions nudges
         if pe and (exch_disp in pe or exch in pe):
             s += 5
         if pr and any(p in (exch_disp + " " + exch) for p in pr):
             s += 3
 
-        # Prefer regular symbols (avoid ^ indices)
         if symbol and not symbol.startswith("^"):
             s += 1
-
-        # Prefer equities slightly
         if qtype == "EQUITY":
             s += 1
-
-        # Prefer richer names present
         if q.get("longname") or q.get("shortname"):
             s += 0.5
-
-        # Small nudge for having exchange label
         if exch_disp:
             s += 0.25
-
         return s
 
     ranked = sorted(filtered, key=score, reverse=True)
@@ -210,7 +195,6 @@ if uploaded:
         total = int(needs_fill_mask.sum())
         if total == 0:
             st.info("Nothing to fill. All rows already have symbols (or filter left no rows).")
-            # Still allow download of current out_df
             st.download_button(
                 "📥 Download Excel (unchanged)",
                 data=to_excel_bytes(out_df),
@@ -233,10 +217,7 @@ if uploaded:
             status.write(f"Searching: {company if company else '(blank)'}")
 
             if not company:
-                # No query → no match
-                results.append(
-                    (idx, "", "", "", "", "", 0.0)
-                )
+                results.append((idx, "", "", "", "", "", 0.0))
                 continue
 
             quotes = yahoo_search(company, lang="en-US", quotes_count=6, news_count=0, region="US")
@@ -255,24 +236,25 @@ if uploaded:
             out_df.at[idx, symbol_col] = symbol
             results.append((idx, symbol, shortname, longname, exch_disp, qtype, conf))
 
-            # Be gentle
             if rate_limit_ms:
                 time.sleep(rate_limit_ms / 1000)
 
         status.empty()
         progress.empty()
 
-        # Build review table (FIX: use index-aligned join, not merge on dropped key)
+        # Build review table with NON-overlapping column names
         res_df = pd.DataFrame(
             results,
-            columns=["_row_idx", "Symbol", "YF_ShortName", "YF_LongName", "Exchange", "QuoteType", "Confidence"],
+            columns=[
+                "_row_idx", "YF_Symbol", "YF_ShortName", "YF_LongName",
+                "YF_Exchange", "YF_QuoteType", "YF_Confidence",
+            ],
         )
         review_df = out_df.join(res_df.set_index("_row_idx"), how="left")
 
         st.success("Done! Review proposed matches below.")
         st.dataframe(review_df, use_container_width=True)
 
-        # Download updated Excel (just the filled symbols)
         st.download_button(
             label="📥 Download Excel with Symbols",
             data=to_excel_bytes(out_df),
